@@ -222,8 +222,10 @@ let sitWindowEnabled = true;
 let sitStart = '09:00', sitEnd = '18:00';
 let sitExclEnabled = false;
 let sitExclStart = '12:00', sitExclEnd = '13:00';
-// 排除周期：off=全年（不按天排除）、weekend=双休（周六周日）、sunday=单休（周日）、holiday=法定节假日、altweek=大小周
+// 排除周期：off=全年（不按天排除）、weekend=双休（周六周日）、sunday=单休（周日）、altweek=大小周
 let sitCycle = 'off';
+// 节假日：独立叠加层（可与周期组合），为 true 时额外跳过法定节假日
+let sitHoliday = false;
 // 大小周：altType=锚点周类型（big 大周/双休，small 小周/单休），altAnchor=锚点日（YYYY-MM-DD），每周自动翻转
 let sitAltType = 'big';
 let sitAltAnchor = null;
@@ -291,23 +293,22 @@ function inWindow() {
     // 监控时段总开关关闭：全天计时
     if (!sitWindowEnabled) return true;
     const now = new Date();
-    // 排除周期：按天排除（关=全年；双休=周六周日；单休=周日；节假日=法定节假日）
+    const dow = now.getDay(); // 0=周日，6=周六
+    // 排除周期（按周）：关=全年；双休=周六周日；单休=周日；大小周=按周自动交替
     if (sitCycle === 'weekend') {
-        const dow = now.getDay(); // 0=周日，6=周六
         if (dow === 0 || dow === 6) return false;
     } else if (sitCycle === 'sunday') {
-        if (now.getDay() === 0) return false;
-    } else if (sitCycle === 'holiday') {
-        if (isHoliday(now)) return false;
+        if (dow === 0) return false;
     } else if (sitCycle === 'altweek') {
         // 大小周：大周=双休（周六周日），小周=单休（周日），按周自动交替
-        const dow = now.getDay(); // 0=周日，6=周六
         if (effectiveAltType(now) === 'big') {
             if (dow === 0 || dow === 6) return false;
         } else {
             if (dow === 0) return false;
         }
     }
+    // 节假日：独立叠加层，可与任意周期组合
+    if (sitHoliday && isHoliday(now)) return false;
     const cur = now.getHours() * 60 + now.getMinutes();
     // 不在监控时段内：不计时
     if (!inRange(cur, sitStart, sitEnd)) return false;
@@ -349,6 +350,7 @@ ipcMain.on('set-sit-window', (event, cfg) => {
         if (cfg.exclStart) sitExclStart = String(cfg.exclStart);
         if (cfg.exclEnd) sitExclEnd = String(cfg.exclEnd);
         if (cfg.cycle) sitCycle = String(cfg.cycle);
+        if (typeof cfg.holiday === 'boolean') sitHoliday = cfg.holiday;
         if (cfg.altType === 'small' || cfg.altType === 'big') sitAltType = cfg.altType;
         if (cfg.altAnchor) sitAltAnchor = String(cfg.altAnchor);
     }

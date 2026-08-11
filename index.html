@@ -328,7 +328,7 @@
                     <button type="button" data-v="off" onclick="setCycle('off')">关</button>
                     <button type="button" data-v="weekend" onclick="setCycle('weekend')">双休</button>
                     <button type="button" data-v="sunday" onclick="setCycle('sunday')">单休</button>
-                    <button type="button" data-v="holiday" onclick="setCycle('holiday')">节假日</button>
+                    <button type="button" data-v="holiday" onclick="toggleHoliday()" title="节假日：可与周期叠加，选中默认辅以双休">节假日</button>
                     <button type="button" data-v="altweek" onclick="toggleAltweek()" title="大小周：点击在 大/小 之间来回切换">大小周</button>
                 </div>
             </div>
@@ -395,7 +395,8 @@
             sitInterval: 30, restDuration: 5, sound: true, loop: true,
             timeLimit: true, timeStart: '09:00', timeEnd: '18:00',
             exclLimit: false, exclStart: '12:00', exclEnd: '13:00',
-            exclCycle: 'holiday',
+            exclCycle: 'weekend',
+            exclHoliday: true,
             altType: 'big', altAnchor: '',
             monitoring: false, sitRem: 0, restRem: 0,
             phase: 'idle', standCount: 0, totalSit: 0,
@@ -426,7 +427,7 @@
             if (ipcRenderer) ipcRenderer.send('set-sit-window', {
                 enabled: S.timeLimit, start: S.timeStart, end: S.timeEnd,
                 excl: S.exclLimit, exclStart: S.exclStart, exclEnd: S.exclEnd,
-                cycle: S.exclCycle, altType: S.altType, altAnchor: S.altAnchor,
+                cycle: S.exclCycle, holiday: S.exclHoliday, altType: S.altType, altAnchor: S.altAnchor,
             });
         }
         function save() {
@@ -449,12 +450,12 @@
                 sound: S.sound, loop: S.loop, standCount: S.standCount, totalSit: S.totalSit,
                 date: S.curDate, timeLimit: S.timeLimit, timeStart: S.timeStart, timeEnd: S.timeEnd,
                 exclLimit: S.exclLimit, exclStart: S.exclStart, exclEnd: S.exclEnd,
-                exclCycle: S.exclCycle, altType: S.altType, altAnchor: S.altAnchor,
+                exclCycle: S.exclCycle, exclHoliday: S.exclHoliday, altType: S.altType, altAnchor: S.altAnchor,
             }));
             sendWindow();
         }
 
-        // 排除周期胶囊开关：单选（关/双休/单休/节假日/大小周）
+        // 排除周期：周期单选（关/双休/单休/大小周）+ 节假日独立叠加开关
         function setCycle(v) {
             S.exclCycle = v;
             // 首次进入大小周：默认大周，以本周为锚点
@@ -462,16 +463,36 @@
                 S.altType = 'big';
                 S.altAnchor = todayStr();
             }
-            syncCycleActive();
-            syncAltState();
+            syncExclUI();
             save();
         }
-
-        // 同步胶囊高亮（大小周不用蓝色 active，由 syncAltState 单独处理为绿色）
+        // 节假日开关：可与其他周期叠加；开启时若周期为「关」则默认辅以双休
+        function toggleHoliday() {
+            S.exclHoliday = !S.exclHoliday;
+            if (S.exclHoliday && S.exclCycle === 'off') {
+                S.exclCycle = 'weekend';
+            }
+            syncExclUI();
+            save();
+        }
+        // 统一刷新排除周期 UI（周期高亮 + 大小周 + 节假日）
+        function syncExclUI() {
+            syncCycleActive();
+            syncAltState();
+            syncHolidayState();
+        }
+        // 周期胶囊高亮（大小周、节假日单独处理，不占蓝色 active）
         function syncCycleActive() {
             document.querySelectorAll('#exclCycle button').forEach(b => {
-                b.classList.toggle('active', S.exclCycle === b.dataset.v && b.dataset.v !== 'altweek');
+                const v = b.dataset.v;
+                if (v === 'altweek' || v === 'holiday') return;
+                b.classList.toggle('active', S.exclCycle === v);
             });
+        }
+        // 节假日按钮：开启时与大小周同为绿色
+        function syncHolidayState() {
+            const btn = document.querySelector('#exclCycle button[data-v="holiday"]');
+            if (btn) btn.classList.toggle('alt-on', !!S.exclHoliday);
         }
 
         // 取 d 所在周的周一（周一为一周起点）
@@ -532,7 +553,10 @@
                 S.exclLimit = d.exclLimit === true; // 默认关闭
                 S.exclStart = d.exclStart || '12:00';
                 S.exclEnd = d.exclEnd || '13:00';
-                S.exclCycle = ['off','weekend','sunday','holiday','altweek'].indexOf(d.exclCycle) >= 0 ? d.exclCycle : 'holiday';
+                // 兼容旧版：exclCycle='holiday' 拆分为「节假日开关 + 双休」
+                const cyc = ['off','weekend','sunday','holiday','altweek'].indexOf(d.exclCycle) >= 0 ? d.exclCycle : 'weekend';
+                if (cyc === 'holiday') { S.exclCycle = 'weekend'; S.exclHoliday = true; }
+                else { S.exclCycle = cyc; S.exclHoliday = d.exclHoliday === true; }
                 S.altType = d.altType === 'small' ? 'small' : 'big';
                 S.altAnchor = d.altAnchor || '';
                 S.standCount = d.standCount || 0;
@@ -546,8 +570,7 @@
             document.getElementById('loopTog').checked = S.loop;
             document.getElementById('timeTog').checked = S.timeLimit;
             document.getElementById('exclTog').checked = S.exclLimit;
-            syncCycleActive();
-            syncAltState();
+            syncExclUI();
             const ts = document.getElementById('timeStart');
             const te = document.getElementById('timeEnd');
             if (ts) ts.value = S.timeStart;
@@ -742,7 +765,7 @@
             setTimeout(() => {
                 checkDayRollover();
                 S.standCount = 0; S.totalSit = 0; S.curDate = todayStr();
-                updateStats(); syncAltState(); save();
+                updateStats(); syncExclUI(); save();
                 toast('新的一天，统计已重置');
                 scheduleMidnightReset();
             }, next - now);
