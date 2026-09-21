@@ -238,39 +238,34 @@ function inRange(cur, start, end) {
     return st <= en ? (cur >= st && cur < en) : (cur >= st || cur < en);
 }
 
-// 法定节假日（仅放假当日，不含调休上班日）。数据需逐年更新——国务院通常于前一年 11 月发布。
-// 2025、2026 为国务院官方公布；2027 为预测值，待官方通知发布后替换。
-const HOLIDAYS = new Set([
-    // 2025（官方）
-    '2025-01-01',
-    '2025-01-28','2025-01-29','2025-01-30','2025-01-31','2025-02-01','2025-02-02','2025-02-03','2025-02-04',
-    '2025-04-04','2025-04-05','2025-04-06',
-    '2025-05-01','2025-05-02','2025-05-03','2025-05-04','2025-05-05',
-    '2025-05-31','2025-06-01','2025-06-02',
-    '2025-10-01','2025-10-02','2025-10-03','2025-10-04','2025-10-05','2025-10-06','2025-10-07','2025-10-08',
-    // 2026（官方）
-    '2026-01-01','2026-01-02','2026-01-03',
-    '2026-02-15','2026-02-16','2026-02-17','2026-02-18','2026-02-19','2026-02-20','2026-02-21','2026-02-22','2026-02-23',
-    '2026-04-04','2026-04-05','2026-04-06',
-    '2026-05-01','2026-05-02','2026-05-03','2026-05-04','2026-05-05',
-    '2026-06-19','2026-06-20','2026-06-21',
-    '2026-09-25','2026-09-26','2026-09-27',
-    '2026-10-01','2026-10-02','2026-10-03','2026-10-04','2026-10-05','2026-10-06','2026-10-07',
-    // 2027（预测，非官方；待 2026 年底国务院通知发布后更新）
-    '2027-01-01','2027-01-02','2027-01-03',
-    '2027-02-05','2027-02-06','2027-02-07','2027-02-08','2027-02-09','2027-02-10','2027-02-11',
-    '2027-04-03','2027-04-04','2027-04-05',
-    '2027-05-01','2027-05-02','2027-05-03','2027-05-04','2027-05-05',
-    '2027-06-09',
-    '2027-09-15',
-    '2027-10-01','2027-10-02','2027-10-03','2027-10-04','2027-10-05','2027-10-06','2027-10-07',
-]);
+// 节假日/补班数据外置于 holidays.json（按年维护；下划线开头的键为说明字段，忽略）
+const holidayData = require('./holidays.json');
+
+// 将 { 'YYYY': ['MM-DD', ...] } 展开为 'YYYY-MM-DD' 集合
+function flatDateSet(map) {
+    const set = new Set();
+    for (const [year, dates] of Object.entries(map || {})) {
+        if (year.startsWith('_')) continue;
+        for (const d of dates) set.add(year + '-' + d);
+    }
+    return set;
+}
+
+// 法定节假日（仅放假当日，不含调休上班日）：节假日开关开启时跳过提醒
+const HOLIDAYS = flatDateSet(holidayData.holidays);
+// 调休补班日（周末但需上班）：视为工作日，不按双休/单休/大小周排除
+const WORKDAYS = flatDateSet(holidayData.workdays);
 
 function pad2(n) { return String(n).padStart(2, '0'); }
 
 // 判断给定日期是否为法定节假日（按 'YYYY-MM-DD' 匹配）
 function isHoliday(date) {
     return HOLIDAYS.has(date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()));
+}
+
+// 判断给定日期是否为调休补班日（按 'YYYY-MM-DD' 匹配）
+function isMakeupWorkday(date) {
+    return WORKDAYS.has(date.getFullYear() + '-' + pad2(date.getMonth() + 1) + '-' + pad2(date.getDate()));
 }
 
 // 取 date 所在周的周一（周一为一周起点）
@@ -295,16 +290,19 @@ function inWindow() {
     const now = new Date();
     const dow = now.getDay(); // 0=周日，6=周六
     // 排除周期（按周）：关=全年；双休=周六周日；单休=周日；大小周=按周自动交替
-    if (sitCycle === 'weekend') {
-        if (dow === 0 || dow === 6) return false;
-    } else if (sitCycle === 'sunday') {
-        if (dow === 0) return false;
-    } else if (sitCycle === 'altweek') {
-        // 大小周：大周=双休（周六周日），小周=单休（周日），按周自动交替
-        if (effectiveAltType(now) === 'big') {
+    // 调休补班日（如国庆前的周日补班）视为工作日，跳过按周排除
+    if (!isMakeupWorkday(now)) {
+        if (sitCycle === 'weekend') {
             if (dow === 0 || dow === 6) return false;
-        } else {
+        } else if (sitCycle === 'sunday') {
             if (dow === 0) return false;
+        } else if (sitCycle === 'altweek') {
+            // 大小周：大周=双休（周六周日），小周=单休（周日），按周自动交替
+            if (effectiveAltType(now) === 'big') {
+                if (dow === 0 || dow === 6) return false;
+            } else {
+                if (dow === 0) return false;
+            }
         }
     }
     // 节假日：独立叠加层，可与任意周期组合

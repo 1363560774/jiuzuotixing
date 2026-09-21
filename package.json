@@ -22,7 +22,8 @@
       "index.html",
       "tray-modal.html",
       "assets/**",
-      "updater.js"
+      "updater.js",
+      "holidays.json"
     ],
     "mac": {
       "category": "public.app-category.healthcare-fitness",
