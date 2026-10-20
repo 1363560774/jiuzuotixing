@@ -2,9 +2,15 @@
 
 > 一款驻留在 macOS 菜单栏的轻量久坐提醒工具。坐得太久，它会温柔地喊你站起来活动一下。
 
-`appId: com.standup.reminder` · `version: 1.0.0` · 平台：macOS（Apple Silicon）
+`appId: com.standup.reminder` · `version: 1.0.5` · 平台：macOS（Apple Silicon）
 
 ---
+
+## 1.0.5 更新
+
+- 新增右上角「统计／首页」切换入口，查看最近 30 天统计量表、走势图与最近两周比对。
+- 使用 SQLite 保存站立起止时间、计划与实际时长、完成／跳过／中断状态，以及设置变更和操作记录。
+- 优化窗口高度与页面间距，兼容迁移旧版本当天统计。
 
 ## 简介
 
