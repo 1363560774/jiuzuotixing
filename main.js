@@ -1,6 +1,9 @@
 const { app, BrowserWindow, Tray, Menu, ipcMain, nativeImage, screen } = require('electron');
 const path = require('path');
 const updater = require('./updater');
+const { openStore } = require('./storage');
+let userStore;
+let persistenceTimer;
 
 // Windows：设置 AppUserModelId，使任务栏正确关联本应用并显示自定义图标（避免默认/空白图标）
 if (process.platform === 'win32') {
@@ -323,11 +326,13 @@ function tickSit() {
         if (mainWindow) mainWindow.webContents.send('sit-window-paused', sitRemain);
         return;
     }
+    userStore.sit();
     sitRemain--;
     if (mainWindow) mainWindow.webContents.send('update-sit-sync', sitRemain);
     if (sitRemain <= 0) {
         clearInterval(sitTimer);
         sitTimer = null;
+        userStore.event('reminder_shown');
         mainWindow.webContents.send('tray-action', 'sit-time-up');
     }
 }
@@ -355,19 +360,37 @@ ipcMain.on('set-sit-window', (event, cfg) => {
 });
 
 ipcMain.on('start-sit-timer', (event, interval) => {
+    userStore.event('sit_timer_started', { interval });
     startSitTimer(interval);
 });
 
-ipcMain.on('stop-sit-timer', () => {
+ipcMain.on('stop-sit-timer', (event, reason) => {
+    const action = reason === 'reset' ? 'timer_reset' : 'monitor_stopped';
+    userStore.finish('interrupted', action);
+    userStore.event(action);
+    if (restTimer) { clearInterval(restTimer); restTimer = null; }
+    hideTrayWindow();
     if (sitTimer) { clearInterval(sitTimer); sitTimer = null; }
 });
 
 ipcMain.on('restart-sit-timer', (event, interval) => {
+    userStore.event('sit_timer_restarted', { interval });
     startSitTimer(interval);
+});
+
+// 按首页实际内容收紧窗口，顶部卡片位置不变，底部保留 16px。
+ipcMain.on('fit-home-window', (event, contentHeight) => {
+    if (!mainWindow || event.sender !== mainWindow.webContents || !Number.isInteger(contentHeight) || contentHeight < 400 || contentHeight > 1400) return;
+    const [width, currentHeight] = mainWindow.getContentSize();
+    const frameHeight = mainWindow.getSize()[1] - currentHeight;
+    const workArea = screen.getDisplayMatching(mainWindow.getBounds()).workArea;
+    const height = Math.min(contentHeight, workArea.height - 16 - frameHeight);
+    mainWindow.setContentSize(width, height);
 });
 
 // IPC：渲染进程通知弹出休息倒计时，主进程接管倒计时
 ipcMain.on('show-rest-reminder', (event, restRem, restDuration) => {
+    userStore.start(restRem);
     if (trayWindow && tray) {
         positionTrayWindow();
         trayWindow.webContents.send('show-rest', restRem, restDuration);
@@ -387,7 +410,9 @@ ipcMain.on('show-rest-reminder', (event, restRem, restDuration) => {
             if (mainWindow) {
                 mainWindow.webContents.send('update-rest-sync', restRemain);
             }
+            userStore.heartbeat();
             if (restRemain <= 0) {
+                userStore.finish('completed');
                 clearInterval(restTimer);
                 restTimer = null;
                 hideTrayWindow();
@@ -401,11 +426,15 @@ ipcMain.on('show-rest-reminder', (event, restRem, restDuration) => {
 
 // IPC：关闭托盘弹窗
 ipcMain.on('hide-tray-window', () => {
+    userStore.finish('interrupted', 'rest_closed');
+    if (restTimer) { clearInterval(restTimer); restTimer = null; }
     hideTrayWindow();
 });
 
 // IPC：处理弹窗按钮操作
 ipcMain.on('tray-action', (event, type) => {
+    if (type === 'skip') userStore.finish('skipped');
+    if (type === 'dismiss') userStore.event('reminder_deferred');
     // 跳过休息或稍后提醒时，清除主进程倒计时
     if (type === 'skip' || type === 'dismiss') {
         if (restTimer) { clearInterval(restTimer); restTimer = null; }
@@ -430,7 +459,21 @@ if (!gotTheLock) {
         }
     });
 
-    app.whenReady().then(() => {
+    app.whenReady().then(async () => {
+        userStore = await openStore(path.join(app.getPath('userData'), 'user-data.sqlite'));
+        userStore.event('app_started', { version: app.getVersion(), platform: process.platform, timezone: Intl.DateTimeFormat().resolvedOptions().timeZone });
+        persistenceTimer = setInterval(() => {
+            try { userStore.heartbeat(); userStore.flush(); }
+            catch (error) { console.error('数据库保存失败:', error); if (mainWindow) mainWindow.webContents.send('update-toast', '统计保存失败，请检查磁盘空间'); }
+        }, 5000);
+        ipcMain.handle('user-data', (event, action, payload) => {
+            if (event.sender !== mainWindow?.webContents) throw new Error('Invalid sender');
+            if (action === 'migrate') { userStore.migrate(payload); return; }
+            if (action === 'settings') { userStore.settings(payload); return; }
+            if (action === 'report') return userStore.report();
+            if (action === 'current-settings') return userStore.report().settings[0]?.settings_json || null;
+            throw new Error('Invalid data action');
+        });
         // Windows/Linux：移除默认应用菜单栏（File/Edit/View/Window/Help 等对本应用无效的项）
         if (process.platform !== 'darwin') {
             Menu.setApplicationMenu(null);
@@ -457,9 +500,15 @@ if (!gotTheLock) {
                 app.quit();
             }
         });
+    }).catch(error => {
+        console.error('数据库初始化失败:', error);
+        require('electron').dialog.showErrorBox('无法打开用户数据库', error.message);
+        app.quit();
     });
 }
 
 app.on('before-quit', () => {
     isQuiting = true;
+    clearInterval(persistenceTimer);
+    if (userStore) { userStore.finish('interrupted', 'app_quit'); userStore.event('app_quit'); }
 });

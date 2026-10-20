@@ -30,12 +30,12 @@
             background: linear-gradient(135deg, var(--bg1), var(--bg2));
             color: var(--text);
             height: 100vh; width: 100vw;
-            display: flex; align-items: center; justify-content: center;
+            display: flex; align-items: flex-start; justify-content: center;
             overflow: hidden; padding: 16px;
-            padding-top: 36px;
+            padding-top: 32px;
         }
-        /* Windows/Linux 有原生标题栏，无需为 macOS 拖拽栏预留顶部内边距 */
-        body.platform-win { padding-top: 16px; }
+        /* 各平台统一为顶部导航与内容预留间距 */
+        body.platform-win { padding-top: 32px; }
         .set-row-wrap { flex-wrap: wrap; }
         .timewin { display: flex; align-items: center; gap: 5px; padding-right: 24px; }
         .ti { width: 58px; font-size: 12px; padding: 2px 4px; text-align: center; border-radius: 6px; border: 1px solid var(--border); background: rgba(255,255,255,0.06); color: var(--text); }
@@ -52,7 +52,9 @@
             padding: 20px;
             display: flex; flex-direction: column;
             gap: 14px;
+            overflow-y: auto;
         }
+        .app > * { flex-shrink: 0; }
 
         /* 头部 */
         .header { text-align: center; }
@@ -220,6 +222,23 @@
             white-space: nowrap;
         }
         .toast.show { transform: translateX(-50%) translateY(0); }
+
+        .analytics-entry { position: fixed; top: 5px; right: 16px; z-index: 501; height: 23px; padding: 0 9px; color: var(--text2); background: transparent; border: 0; border-radius: 6px; cursor: pointer; -webkit-app-region: no-drag; }
+        .analytics-entry:hover { background: var(--card); color: white; }
+        .platform-win .analytics-entry { top: 5px; right: 16px; }
+        .analytics-panel { position: fixed; inset: 32px 16px 16px; z-index: 490; padding: 18px; background: #282e45; border: 1px solid var(--border); border-radius: 18px; overflow-y: auto; }
+        .analytics-panel[hidden] { display: none; }
+        .analysis-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 14px; }
+        .analysis-heading h2 { font-size: 18px; }
+        .analytics-panel button, .analytics-panel select { background: #3b435b; color: white; border: 1px solid var(--border); padding: 6px 9px; border-radius: 7px; cursor: pointer; }
+        .analytics-panel p { color: var(--text2); font-size: 11px; line-height: 1.7; margin: 10px 0; overflow-wrap: anywhere; }
+        .analysis-summary { white-space: pre-line; padding: 12px; background: var(--card); border-radius: 10px; font-size: 13px; line-height: 1.9; }
+        .analytics-panel h3 { font-size: 14px; margin: 18px 0 10px; }
+        .analytics-panel svg { display: block; width: 100%; }
+        .analytics-panel table { border-collapse: collapse; width: 100%; font-size: 10px; font-variant-numeric: tabular-nums; }
+        .analytics-panel th, .analytics-panel td { padding: 9px 4px; text-align: left; border-bottom: 1px solid var(--border); overflow-wrap: anywhere; }
+        .analytics-panel details { margin-top: 18px; }
+        .analytics-panel summary { cursor: pointer; font-size: 13px; }
     </style>
 </head>
 <body>
@@ -233,6 +252,23 @@
     </svg>
 
     <div class="drag-bar"></div>
+    <button class="analytics-entry" onclick="toggleAnalytics()" title="近 30 天统计与比对" aria-label="近 30 天统计与比对">▥ 统计</button>
+    <section class="analytics-panel" id="analytics" hidden aria-label="近 30 天统计与比对">
+        <div class="analysis-heading"><h2>近 30 天统计</h2></div>
+        <p id="analysisStatus"></p>
+        <div class="analysis-summary" id="analysisSummary"></div>
+        <h3>每日趋势</h3>
+        <select aria-label="趋势指标" onchange="drawTrend(this.value)"><option value="stands">站立次数</option><option value="stand_seconds">站立时长</option><option value="sit_seconds">久坐时长</option></select>
+        <span id="trendUnit" style="font-size:11px;color:var(--text2)"></span>
+        <svg id="trend" viewBox="0 0 350 185" role="img" aria-label="最近30天每日趋势"></svg>
+        <p id="comparison"></p>
+        <p>站立以点击休息计次，自动结束算完成，跳过保留实际时长。仅记录操作，不能验证真实姿态。跨日站立归入开始当天。空缺日期为无记录，曲线不连接；* 为旧版汇总，缺少站立时长与完成明细。</p>
+        <h3>每日统计量表</h3><table id="dailyTable"></table>
+        <details><summary>每次站立明细</summary><p id="sessionEmpty">暂无站立明细</p><table id="sessionTable"></table></details>
+        <details><summary>最近 100 次设置记录</summary><table id="settingsTable"></table></details>
+        <p id="databasePath"></p>
+        <button onclick="openAnalytics()">刷新统计</button>
+    </section>
 
     <div class="app">
         <div class="header">
@@ -335,7 +371,7 @@
         </div>
 
         <div class="btns">
-            <button class="btn btn-go" id="goBtn" onclick="toggle()"><span id="goTxt">开始监控</span></button>
+            <button class="btn btn-go" id="goBtn" disabled onclick="toggle()"><span id="goTxt">开始监控</span></button>
             <button class="btn btn-rst" onclick="reset()">重置</button>
         </div>
     </div>
@@ -452,7 +488,17 @@
                 exclLimit: S.exclLimit, exclStart: S.exclStart, exclEnd: S.exclEnd,
                 exclCycle: S.exclCycle, exclHoliday: S.exclHoliday, altType: S.altType, altAnchor: S.altAnchor,
             }));
+            if (ipcRenderer) {
+                const { standCount, totalSit, date, ...settings } = JSON.parse(localStorage.getItem('sitReminder'));
+                ipcRenderer.invoke('user-data', 'settings', settings).catch(error => toast('设置保存失败：' + error.message));
+            }
             sendWindow();
+            if (ipcRenderer) requestAnimationFrame(() => {
+                const card = document.querySelector('.app');
+                const style = getComputedStyle(card);
+                const cardHeight = card.scrollHeight + parseFloat(style.borderTopWidth) + parseFloat(style.borderBottomWidth);
+                ipcRenderer.send('fit-home-window', Math.ceil(cardHeight + 32 + 16));
+            });
         }
 
         // 排除周期：周期单选（关/双休/单休/大小周）+ 节假日独立叠加开关
@@ -682,6 +728,8 @@
         }
 
         function startRest() {
+            if (S.phase === 'resting') return;
+            checkDayRollover();
             S.standCount++; updateStats(); save();
             S.restRem = S.restDuration * 60; S.phase = 'resting';
             // 通知主进程弹出休息倒计时（主进程接管倒计时，不受窗口隐藏节流影响）
@@ -710,7 +758,7 @@
 
         function reset() {
             if (ipcRenderer) {
-                ipcRenderer.send('stop-sit-timer');
+                ipcRenderer.send('stop-sit-timer', 'reset');
                 ipcRenderer.send('hide-tray-window');
             }
             if (S.monitoring) { startSit(); toast('计时已重置'); }
@@ -764,16 +812,32 @@
             const next = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1, 0, 0, 5, 0);
             setTimeout(() => {
                 checkDayRollover();
-                S.standCount = 0; S.totalSit = 0; S.curDate = todayStr();
                 updateStats(); syncExclUI(); save();
                 toast('新的一天，统计已重置');
                 scheduleMidnightReset();
             }, next - now);
         }
 
-        load();
-        scheduleMidnightReset();
-        sendWindow();
+        async function initialize() {
+            try {
+                if (ipcRenderer) {
+                    const legacy = JSON.parse(localStorage.getItem('sitReminder') || '{}');
+                    await ipcRenderer.invoke('user-data', 'migrate', legacy);
+                    const saved = await ipcRenderer.invoke('user-data', 'current-settings');
+                    const report = await ipcRenderer.invoke('user-data', 'report');
+                    const today = report.days[29];
+                    localStorage.setItem('sitReminder', JSON.stringify({ ...legacy, ...(saved ? JSON.parse(saved) : {}),
+                        date: today.date, standCount: today.stands, totalSit: today.sit_seconds / 60 }));
+                }
+                load();
+                save();
+                document.getElementById('goBtn').disabled = false;
+                scheduleMidnightReset();
+                sendWindow();
+            } catch (error) { toast('数据库初始化失败：' + error.message); }
+        }
+        initialize();
     </script>
+    <script src="analytics.js"></script>
 </body>
 </html>
