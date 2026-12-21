@@ -81,17 +81,15 @@ if (typeof window !== 'undefined') {
             svg('line', { x1: 38, x2: 328, y1: y, y2: y, stroke: '#ffffff22' });
             svg('text', { x: 2, y: y + 4, fill: '#b9bfd0', 'font-size': 10 }, (max * r).toFixed(isTime ? 1 : 0));
         });
-        let previous;
         days.forEach((d, i) => {
-            const x = 38 + i * 10, y = 150 - value(d) / max * 120;
+            const x = 38 + i * 10;
             if (d.recorded) {
-                if (previous) svg('line', { x1: previous.x, y1: previous.y, x2: x, y2: y, stroke: '#72b5ff', 'stroke-width': 2 });
-                const dot = svg('circle', { cx: x, cy: y, r: 3, fill: '#72b5ff' });
+                const height = Math.max(1, value(d) / max * 120);
+                const bar = svg('rect', { x: x - 3.5, y: 150 - height, width: 7, height, rx: 1.5, fill: '#72b5ff' });
                 const title = document.createElementNS('http://www.w3.org/2000/svg', 'title');
                 title.textContent = `${d.date}：${value(d).toFixed(isTime ? 1 : 0)}${isTime ? '分钟' : '次'}`;
-                dot.appendChild(title);
-                previous = { x, y };
-            } else previous = null;
+                bar.appendChild(title);
+            }
             if ([0, 7, 14, 21, 29].includes(i)) svg('text', { x: x, y: 174, fill: '#b9bfd0', 'font-size': 10, 'text-anchor': 'middle' }, d.date.slice(5));
         });
         document.getElementById('trendUnit').textContent = isTime ? '单位：分钟' : '单位：次';

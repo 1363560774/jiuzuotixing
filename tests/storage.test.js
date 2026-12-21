@@ -25,6 +25,7 @@ test('SQLite persists settings, migration, sitting and completed/skipped/interru
     store.finish('completed');
     store.start(180);
     store.flush();
+    store.close();
     store = await openStore(file, () => now);
     const report = store.report();
     assert.equal(report.days.length, 30);
@@ -43,5 +44,35 @@ test('SQLite persists settings, migration, sitting and completed/skipped/interru
     assert.equal(report.settings.length, 1);
     assert.throws(() => store.start(-1));
     assert.throws(() => store.finish('made-up'));
+    store.close();
+    fs.rmSync(dir, { recursive: true });
+});
+
+test('idle writes nothing and 24 hours of minute checkpoints use under 10 MB of WAL', async () => {
+    const { DatabaseSync } = require('node:sqlite');
+    const { openStore } = require('../storage');
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'stand-test-'));
+    const file = path.join(dir, 'user.sqlite');
+    const store = await openStore(file, () => new Date(2026, 9, 20, 10));
+    const reader = new DatabaseSync(file);
+    const bytes = () => fs.statSync(file + '-wal').size;
+    const initial = bytes();
+    for (let i = 0; i < 1440; i++) {
+        store.heartbeat();
+        store.flush();
+    }
+    assert.equal(bytes(), initial);
+    // 保持读快照，防止自动检查点复用 WAL 空间，便于统计累计写入。
+    reader.exec('BEGIN; SELECT * FROM daily_activity');
+    for (let i = 0; i < 1440; i++) {
+        store.sit(60);
+        store.flush();
+    }
+    const written = bytes() - initial;
+    assert.ok(written > 0 && written < 10_000_000, String(written));
+    reader.exec('COMMIT');
+    assert.equal(reader.prepare('SELECT sit_seconds FROM daily_activity').get().sit_seconds, 86400);
+    reader.close();
+    store.close();
     fs.rmSync(dir, { recursive: true });
 });

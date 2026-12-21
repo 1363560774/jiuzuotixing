@@ -51,7 +51,7 @@ function createWindow() {
         }
     });
 
-    mainWindow.loadFile('index.html');
+    mainWindow.loadFile(path.join(__dirname, 'index.html'));
 
     mainWindow.webContents.on('did-fail-load', (event, errorCode, errorDescription) => {
         console.error('页面加载失败:', errorCode, errorDescription);
@@ -94,7 +94,7 @@ function createTrayWindow() {
         }
     });
 
-    trayWindow.loadFile('tray-modal.html');
+    trayWindow.loadFile(path.join(__dirname, 'tray-modal.html'));
 
     // 点击窗口外部时关闭
     trayWindow.on('blur', () => {
@@ -465,7 +465,7 @@ if (!gotTheLock) {
         persistenceTimer = setInterval(() => {
             try { userStore.heartbeat(); userStore.flush(); }
             catch (error) { console.error('数据库保存失败:', error); if (mainWindow) mainWindow.webContents.send('update-toast', '统计保存失败，请检查磁盘空间'); }
-        }, 5000);
+        }, 60000);
         ipcMain.handle('user-data', (event, action, payload) => {
             if (event.sender !== mainWindow?.webContents) throw new Error('Invalid sender');
             if (action === 'migrate') { userStore.migrate(payload); return; }
@@ -510,5 +510,7 @@ if (!gotTheLock) {
 app.on('before-quit', () => {
     isQuiting = true;
     clearInterval(persistenceTimer);
-    if (userStore) { userStore.finish('interrupted', 'app_quit'); userStore.event('app_quit'); }
+    clearInterval(sitTimer);
+    clearInterval(restTimer);
+    if (userStore) { userStore.finish('interrupted', 'app_quit'); userStore.event('app_quit'); userStore.close(); userStore = null; }
 });

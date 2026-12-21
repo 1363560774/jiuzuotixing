@@ -41,8 +41,14 @@ test('real page renders SQLite report, settings, charts, missing days and return
         await dom.window.openAnalytics();
         assert.match(dom.window.document.getElementById('sessionTable').textContent, /跳过/);
         assert.match(dom.window.document.getElementById('settingsTable').textContent, /间隔/);
-        for (const metric of ['stands', 'sit_seconds', 'stand_seconds']) dom.window.drawTrend(metric);
-        assert.ok(dom.window.document.querySelectorAll('#trend circle').length > 0);
+        for (const metric of ['stands', 'sit_seconds', 'stand_seconds']) {
+            dom.window.drawTrend(metric);
+            const bars = dom.window.document.querySelectorAll('#trend rect');
+            assert.equal(bars.length, 1);
+            assert.ok(Number(bars[0].getAttribute('height')) > 0);
+            assert.ok(bars[0].textContent.endsWith(metric === 'stands' ? '次' : '分钟'));
+            assert.equal(dom.window.document.querySelectorAll('#trend line').length, 3);
+        }
         assert.match(dom.window.document.getElementById('comparison').textContent, /记录不足/);
         assert.equal(dom.window.document.querySelector('.analysis-heading button'), null);
         await dom.window.toggleAnalytics();

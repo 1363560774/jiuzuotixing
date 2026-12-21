@@ -1,6 +1,6 @@
 {
   "name": "stand-up-reminder",
-  "version": "1.0.5",
+  "version": "1.0.6",
   "description": "久坐提醒 - Stand Up Reminder",
   "author": "kai",
   "main": "main.js",
@@ -86,12 +86,17 @@
     "artifactName": "stand-up-reminder-${version}-${arch}.${ext}"
   },
   "devDependencies": {
-    "electron": "^31.7.7",
+    "electron": "39.2.7",
     "electron-builder": "^25.0.0",
     "jsdom": "^30.1.3"
   },
   "dependencies": {
-    "electron-updater": "^6.8.9",
-    "sql.js": "^1.15.1"
+    "electron-updater": "^6.8.9"
+  },
+  "overrides": {
+    "electron-updater": {
+      "semver": "7.8.6",
+      "js-yaml": "4.3.3"
+    }
   }
 }
